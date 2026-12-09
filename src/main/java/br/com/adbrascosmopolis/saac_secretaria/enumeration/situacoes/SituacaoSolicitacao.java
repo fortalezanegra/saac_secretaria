@@ -3,6 +3,7 @@ package br.com.adbrascosmopolis.saac_secretaria.enumeration.situacoes;
 public enum SituacaoSolicitacao {
 
     AGUARDANDO_REUNIAO("Aguardando Reuniao"),
+    PAUTADA("Pautada"),
     APROVADA("Aprovada"),
     REPROVADA("Reprovada"),
     CANCELADA("Cancelada"),

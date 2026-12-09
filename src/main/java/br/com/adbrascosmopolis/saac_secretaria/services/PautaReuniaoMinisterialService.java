@@ -2,6 +2,7 @@ package br.com.adbrascosmopolis.saac_secretaria.services;
 
 import br.com.adbrascosmopolis.saac_secretaria.dto.solicitacao.SolicitacaoResponseDTO;
 import br.com.adbrascosmopolis.saac_secretaria.enumeration.situacoes.SituacaoReuniaoMinisterial;
+import br.com.adbrascosmopolis.saac_secretaria.enumeration.situacoes.SituacaoSolicitacao;
 import br.com.adbrascosmopolis.saac_secretaria.models.ReuniaoMinisterial;
 import br.com.adbrascosmopolis.saac_secretaria.models.Solicitacao;
 import br.com.adbrascosmopolis.saac_secretaria.repository.ReuniaoMinisterialRepository;
@@ -9,7 +10,9 @@ import br.com.adbrascosmopolis.saac_secretaria.repository.SolicitacaoRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 
+import java.util.Collection;
 import java.util.List;
 
 @Service
@@ -36,9 +39,14 @@ public class PautaReuniaoMinisterialService {
 
         List<Solicitacao> elegiveis = solicitacaoRepository.searchRequestsForBuildingAgenda();
 
+        if(CollectionUtils.isEmpty(elegiveis)){
+            throw new IllegalStateException("Pauta da Reunião Ministerial vazia!");
+        }
+
         // A situação da solicitação não muda aqui; apenas o vínculo com a reunião.
         for (Solicitacao solicitacao : elegiveis) {
             solicitacao.setReuniaoMinisterial(reuniao);
+            solicitacao.setSituacao(SituacaoSolicitacao.PAUTADA);
         }
 
         reuniao.setSituacao(SituacaoReuniaoMinisterial.PAUTADA);

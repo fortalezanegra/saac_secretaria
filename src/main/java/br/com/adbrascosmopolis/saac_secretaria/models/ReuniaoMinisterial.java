@@ -4,6 +4,8 @@ package br.com.adbrascosmopolis.saac_secretaria.models;
 import br.com.adbrascosmopolis.saac_secretaria.enumeration.TipoReuniao;
 import br.com.adbrascosmopolis.saac_secretaria.enumeration.situacoes.SituacaoReuniaoMinisterial;
 import jakarta.persistence.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -32,9 +34,11 @@ public class ReuniaoMinisterial {
     @Column(name = "situacao", nullable = false)
     private SituacaoReuniaoMinisterial situacao;
 
+    @CreationTimestamp
     @Column(name = "createdAt", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @UpdateTimestamp
     @Column(name = "updatedAt")
     private LocalDateTime updatedAt;
 

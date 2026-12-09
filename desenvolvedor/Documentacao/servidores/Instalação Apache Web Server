@@ -1,0 +1,366 @@
+Instalação de Servidor Apache Web Server para o SAAC
+
+
+Obs: Liberar porta 123 NTP no Firewall
+
+### 01 - Atualizando Servidor NTP ###
+
+# apt update && apt upgrade -y
+
+# apt install systemd-timesyncd
+
+# nano /etc/systemd/timesyncd.conf
+
+Na seção [Time], configure assim:
+
+[Time]
+NTP=a.ntp.br b.ntp.br c.ntp.br
+FallbackNTP=0.br.pool.ntp.org 1.br.pool.ntp.org
+
+Salve o arquivo e reinicie/ative o serviço:
+
+# systemctl enable --now systemd-timesyncd
+#  systemctl restart systemd-timesyncd
+#  timedatectl set-ntp true
+
+Verifique se sincronizou:
+
+timedatectl status
+timedatectl timesync-status
+
+
+### 02 - Instalação Apache Web Server ###
+
+# apt install apache2
+# systemctl enable --now apache2
+# systemctl start apache2
+# systemctl status apache2
+
+# a2enmod proxy
+# a2enmod proxy_http
+# a2enmod proxy_wstunnel   # caso use WebSocket
+# systemctl restart apache2
+
+## 03 - Instalando o Java versão 21 ##
+
+# apt install openjdk-21-jdk -y
+java -version
+
+### 04 - Criando usuario "saac" para rodar as APIs ###
+
+# adduser --system --no-create-home --group saac
+
+### 05 - Criando diretorio para instalar as APIs ###
+
+# mkdir -p /opt/api/saac_security
+# mkdir -p /opt/api/saac_secretaria
+# mkdir -p /opt/api/saac_tesouraria
+
+### 06 - Determinando proproetario dos diretorios das APIs ###
+
+# chown -R saac:saac /opt/api
+
+
+#######################################################################################################
+
+### 07 - Gerar arquivos .jar de cada API e copiar para os diretorios especificos utilizando o WinSCP ###
+
+Configurar o application.properties das APIs com:
+
+server.port=8081
+server.servlet.context-path=/saac_secretaria
+
+server.port=8082
+server.servlet.context-path=/saac_tesouraria
+
+server.port=8083
+server.servlet.context-path=/saac_security
+
+
+# Como Gerar o .jar no Spring Boot usando IntelliJ
+
+Existem duas formas principais: via **terminal integrado** (recomendado, mais confiável) ou via **menu do IntelliJ**. Vou mostrar as duas.
+
+---
+
+## Opção A — Via terminal do IntelliJ (recomendado)
+
+Essa é a forma mais segura porque usa o próprio build tool do projeto (Maven ou Gradle), evitando jars incompletos.
+
+### Se o projeto usa **Maven**:
+
+1. Abra o terminal no IntelliJ: `Alt + F12` (ou menu **View > Tool Windows > Terminal**)
+2. Execute:
+
+```bash
+./mvnw clean package
+```
+
+Ou, se não tiver o wrapper (`mvnw`):
+```bash
+mvn clean package
+```
+
+3. O jar será gerado em:
+```
+target/nome-do-projeto-0.0.1-SNAPSHOT.jar
+```
+
+> Se quiser pular os testes durante o build (útil para builds rápidos de teste local):
+> ```bash
+> mvn clean package -DskipTests
+> ```
+
+### Se o projeto usa **Gradle**:
+
+```bash
+./gradlew clean build
+```
+
+Ou:
+```bash
+gradle clean build
+```
+
+O jar será gerado em:
+```
+build/libs/nome-do-projeto-0.0.1-SNAPSHOT.jar
+```
+
+---
+
+## Opção B — Via interface do IntelliJ (Maven Tool Window)
+
+1. No painel lateral direito, clique na aba **Maven** (ícone de "m")
+2. Expanda: **Lifecycle**
+3. Dê duplo clique em **clean**, depois em **package**
+
+![fluxo: clean → package]
+
+O resultado será o mesmo jar na pasta `target/`.
+
+Para Gradle, o equivalente é a aba **Gradle** no painel lateral → **Tasks > build > build**.
+
+---
+
+## Passo 3 — Verificar se o jar é executável
+
+Depois de gerado, teste localmente antes de enviar pro servidor:
+
+```bash
+java -jar target/nome-do-projeto-0.0.1-SNAPSHOT.jar
+```
+
+Se a aplicação subir e aparecer o log do Spring Boot (banner, porta, etc.), o jar está correto e pronto para deploy.
+
+> ⚠️ Se der erro do tipo `no main manifest attribute`, geralmente falta o plugin correto no `pom.xml` — veja abaixo.
+
+---
+
+## Garantir que o `pom.xml` está configurado corretamente
+
+Se o erro acima ocorrer, confirme que você tem o plugin do Spring Boot no `pom.xml`:
+
+```xml
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-maven-plugin</artifactId>
+        </plugin>
+    </plugins>
+</build>
+```
+
+Esse plugin é o responsável por empacotar o jar como **"fat jar"** (executável, com todas as dependências embutidas) — é exatamente o que você precisa para rodar com `java -jar` no servidor.
+
+---
+
+## Passo 4 — Renomear para facilitar o deploy (opcional)
+
+Para simplificar os comandos que já configuramos no servidor (`app.jar`), renomeie antes de enviar:
+
+```bash
+cp target/nome-do-projeto-0.0.1-SNAPSHOT.jar app.jar
+```
+
+Assim o `scp` e o `systemd` ficam mais simples, como já configuramos no passo a passo anterior.
+
+---
+
+## Checklist
+
+| Item | Status |
+|---|---|
+| Build rodou sem erros (`mvn clean package` ou `gradlew build`) | ☐ |
+| Jar gerado em `target/` ou `build/libs/` | ☐ |
+| Testado localmente com `java -jar` | ☐ |
+| `context-path` e `server.port` configurados antes do build | ☐ |
+| Jar renomeado para `app.jar` (opcional) | ☐ |
+
+---
+
+Seu projeto usa **Maven** ou **Gradle**, João? E lembra de configurar o `server.port` e `server.servlet.context-path` no `application.properties` **antes** de gerar o jar (conforme vimos no passo 7 do deploy) — senão vai precisar gerar de novo depois.
+
+
+
+
+######################################################################################################
+
+
+
+
+
+
+### 8 - Criar os serviços no systemd para rodar automaticamente ###
+
+**SECRETARIA**
+
+# nano /etc/systemd/system/secretaria.service
+
+[Unit]
+Description=API Spring Boot SAAC Secretaria
+After=network.target
+
+[Service]
+User=saac
+Group=saac
+ExecStart=/usr/bin/java -jar /opt/api/saac_secretaria/secretaria.jar
+SuccessExitStatus=143
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+**TESOURARIA**
+
+# nano /etc/systemd/system/tesouraria.service
+
+[Unit]
+Description=API Spring Boot SAAC Tesouraria
+After=network.target
+
+[Service]
+User=saac
+Group=saac
+ExecStart=/usr/bin/java -jar /opt/api/saac_tesouraria/tesouraria.jar
+SuccessExitStatus=143
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+**SECURITY**
+
+# nano /etc/systemd/system/security.service
+
+[Unit]
+Description=API Spring Boot SAAC Security
+After=network.target
+
+[Service]
+User=saac
+Group=saac
+ExecStart=/usr/bin/java -jar /opt/api/saac_security/security.jar
+SuccessExitStatus=143
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+**Ativar e Reiniciar Serviços**
+
+# systemctl daemon-reload
+# systemctl enable secretaria tesouraria security
+# systemctl start secretaria tesouraria security
+
+**Verificar Status**
+
+# systemctl status secretaria
+# systemctl status tesouraria
+# systemctl status security
+
+**Verificar Logs em caso de erro**
+
+# journalctl -u secretaria -f
+# journalctl -u tesouraria -f
+# journalctl -u security -f
+
+**Testar Localmente**
+
+# curl http://127.0.0.1:8081/secretaria
+# curl http://127.0.0.1:8082/tesouraria
+# curl http://127.0.0.1:8083/security
+
+
+### 09 - Criar VirtualHosts no Apache ###
+
+# nano /etc/apache2/sites-available/apis.conf
+
+<VirtualHost *:80>
+    ServerName 201.130.23.160
+    # Se não tiver domínio, pode deixar apenas o IP ou omitir essa linha
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+
+    ProxyPass /secretaria http://127.0.0.1:8081/secretaria
+    ProxyPassReverse /secretaria http://127.0.0.1:8081/secretaria
+
+    ProxyPass /tesouraria http://127.0.0.1:8082/tesouraria
+    ProxyPassReverse /tesouraria http://127.0.0.1:8082/tesouraria
+
+    ProxyPass /security http://127.0.0.1:8083/security
+    ProxyPassReverse /security http://127.0.0.1:8083/security
+
+    ErrorLog ${APACHE_LOG_DIR}/apis_error.log
+    CustomLog ${APACHE_LOG_DIR}/apis_access.log combined
+</VirtualHost>
+
+
+** Ativar o Site **
+
+# a2ensite apis.conf
+# apache2ctl configtest
+
+Obs: Se aparecer Syntax OK:
+
+# systemctl reload apache2
+
+
+### 10 - Liberar o Firewall se houver ###
+
+# ufw allow 'Apache'
+# ufw allow OpenSSH
+# ufw enable
+# ufw status
+
+
+#############################################################
+Passo 11 (opcional, mas recomendado) — HTTPS com Certbot
+Se já tiver domínio apontado para o servidor:
+
+--bash
+
+sudo apt install certbot python3-certbot-apache -y
+sudo certbot --apache -d seudominio.com
+##############################################################
+
+
+Checklist
+
+Etapa	Status
+Java 17 instalado	☐
+Apache instalado e rodando	☐
+Usuário springapp criado	☐
+Jars enviados para /opt/apis/apiX/app.jar	☐
+context-path configurado em cada API	☐
+Serviços systemd criados e ativos	☐
+APIs respondendo via curl 127.0.0.1:PORTA	☐
+Módulos proxy/proxy_http habilitados	☐
+VirtualHost apis.conf criado e sem erro	☐
+Firewall liberado	☐
+Teste externo funcionando	☐

@@ -1,9 +1,7 @@
 package br.com.adbrascosmopolis.saac_secretaria.controllers;
 
-import br.com.adbrascosmopolis.saac_secretaria.dto.reuniao_ministerial.ReuniaoMinisterialDropdownDTO;
-import br.com.adbrascosmopolis.saac_secretaria.dto.reuniao_ministerial.ReuniaoMinisterialEditDTO;
-import br.com.adbrascosmopolis.saac_secretaria.dto.reuniao_ministerial.ReuniaoMinisterialRequestDTO;
-import br.com.adbrascosmopolis.saac_secretaria.dto.reuniao_ministerial.ReuniaoMinisterialResponseDTO;
+import br.com.adbrascosmopolis.saac_secretaria.a_process_management.consolidar_reuniao_ministerial.service.ConsolidacaoReuniaoMinisterialService;
+import br.com.adbrascosmopolis.saac_secretaria.dto.reuniao_ministerial.*;
 import br.com.adbrascosmopolis.saac_secretaria.dto.situacao.SituacaoDropdownDTO;
 import br.com.adbrascosmopolis.saac_secretaria.models.ReuniaoMinisterial;
 import br.com.adbrascosmopolis.saac_secretaria.services.ReuniaoMinisterialService;
@@ -23,9 +21,13 @@ import java.util.List;
 public class ReuniaoMinisterialController {
 
     private final ReuniaoMinisterialService reuniaoMinisterialService;
+    private final ConsolidacaoReuniaoMinisterialService consolidacaoService;
+
     public ReuniaoMinisterialController(
-            ReuniaoMinisterialService reuniaoMinisterialService) {
+            ReuniaoMinisterialService reuniaoMinisterialService,
+            ConsolidacaoReuniaoMinisterialService consolidacaoService) {
         this.reuniaoMinisterialService = reuniaoMinisterialService;
+        this.consolidacaoService = consolidacaoService;
     }
 
     /**
@@ -127,4 +129,23 @@ public class ReuniaoMinisterialController {
             @Valid @RequestBody ReuniaoMinisterialEditDTO request) {
         return ResponseEntity.ok(reuniaoMinisterialService.delete(request));
     }
+
+    /**
+     * Busca uma reunião pelo ID.
+     */
+    @PostMapping("/consolidar")
+    @PreAuthorize("hasAuthority('PERMISSION_SECRETARIA_REUNIAO_MINISTERIAL_REPORT_GLOBAL') or hasAuthority('PERMISSION_SECRETARIA_REUNIAO_MINISTERIAL_REPORT_LOCAL')")
+    public ResponseEntity<Void> consolidarReuniao(
+            @RequestBody ReuniaoMinisterialFilterDTO dto) {
+        ReuniaoMinisterial reuniao = reuniaoMinisterialService.listById(dto.getReuniaoMinisterialId());
+
+        if (reuniao == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        consolidacaoService.consolidar(reuniao.getReuniaoMinisterialId());
+
+        return ResponseEntity.noContent().build();
+    }
+
 }

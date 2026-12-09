@@ -9,6 +9,6 @@ import java.util.Optional;
 @Repository
 public interface HistoricoRepository extends JpaRepository<Historico, Long> {
 
-    Optional<Historico> findByPessoaPessoaId(Long pessoaId);
+    Historico findByPessoaPessoaId(Long pessoaId);
 
 }

@@ -108,19 +108,25 @@ public interface SolicitacaoRepository extends JpaRepository<Solicitacao, Long> 
 
     /* Search Requests (Solicitações) For Building Agenda */
     @Query("""
-    SELECT s
-    FROM Solicitacao s
-    WHERE s.reuniaoMinisterial IS NULL
+        SELECT s
+        FROM Solicitacao s
+        WHERE s.reuniaoMinisterial IS NULL
+        AND s.deletedAt IS NULL
+        AND s.situacao IN (
+            br.com.adbrascosmopolis.saac_secretaria.enumeration.situacoes.SituacaoSolicitacao.AGUARDANDO_REUNIAO,
+            br.com.adbrascosmopolis.saac_secretaria.enumeration.situacoes.SituacaoSolicitacao.REAGENDADA
+        )
     """)
     List<Solicitacao> searchRequestsForBuildingAgenda();
 
+
     /* Search Requests (Solicitações) For Building Agenda */
     @Query("""
-    SELECT s
-    FROM Solicitacao s
-    WHERE s.reuniaoMinisterial IS NULL
-    AND s.reuniaoMinisterial.reuniaoMinisterialId = :id
-    AND s.situacao = :situacao
+        SELECT s
+        FROM Solicitacao s
+        WHERE s.reuniaoMinisterial IS NULL
+        AND s.reuniaoMinisterial.reuniaoMinisterialId = :id
+        AND s.situacao = :situacao
     """)
     List<Solicitacao> searchRequestsForReuniaoAndSituacao(
             @Param("id") Long id,
@@ -129,10 +135,6 @@ public interface SolicitacaoRepository extends JpaRepository<Solicitacao, Long> 
 
 
     boolean existsBySolicitacaoId(Long solicitacaoId);
-
-
-
-
 
 
 }

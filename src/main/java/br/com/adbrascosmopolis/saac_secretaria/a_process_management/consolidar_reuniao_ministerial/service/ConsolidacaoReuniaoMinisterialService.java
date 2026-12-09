@@ -7,9 +7,15 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import br.com.adbrascosmopolis.saac_secretaria.exception.consolidacao_reuniao_ministerial.HistoricoPendenteException;
+import br.com.adbrascosmopolis.saac_secretaria.exception.consolidacao_reuniao_ministerial.TransferenciaInvalidaException;
+import br.com.adbrascosmopolis.saac_secretaria.exception.cargo_ministerial.CargoMinisterialNaoEncontradoException;
+import br.com.adbrascosmopolis.saac_secretaria.exception.pessoa.PessoaNaoEncontradaException;
+import br.com.adbrascosmopolis.saac_secretaria.exception.reuniao_ministerial.ReuniaoNaoConcluidaException;
+import br.com.adbrascosmopolis.saac_secretaria.exception.reuniao_ministerial.ReuniaoNaoEncontradaException;
+import br.com.adbrascosmopolis.saac_secretaria.models.CargoMinisterial;
 import br.com.adbrascosmopolis.saac_secretaria.models.Historico;
 import br.com.adbrascosmopolis.saac_secretaria.models.ItemHistorico;
-import br.com.adbrascosmopolis.saac_secretaria.models.CargoMinisterial;
 import br.com.adbrascosmopolis.saac_secretaria.models.Pessoa;
 import br.com.adbrascosmopolis.saac_secretaria.models.ReuniaoMinisterial;
 import br.com.adbrascosmopolis.saac_secretaria.models.Solicitacao;
@@ -28,18 +34,11 @@ import br.com.adbrascosmopolis.saac_secretaria.repository.ItemHistoricoRepositor
 import br.com.adbrascosmopolis.saac_secretaria.repository.PessoaRepository;
 import br.com.adbrascosmopolis.saac_secretaria.repository.ReuniaoMinisterialRepository;
 import br.com.adbrascosmopolis.saac_secretaria.repository.SolicitacaoRepository;
-import lombok.RequiredArgsConstructor;
-
-import javax.management.RuntimeMBeanException;
 
 @Service
-@RequiredArgsConstructor
 public class ConsolidacaoReuniaoMinisterialService {
 
     private static final ZoneId ZONA_SP = ZoneId.of("America/Sao_Paulo");
-
-    /** Cargo MEMBRO (seção 4.5 e 4.6). */
-    private static final Long CARGO_MEMBRO_ID = 2L;
 
     private final ReuniaoMinisterialRepository reuniaoMinisterialRepository;
     private final SolicitacaoRepository solicitacaoRepository;
@@ -55,7 +54,7 @@ public class ConsolidacaoReuniaoMinisterialService {
             HistoricoRepository historicoRepository,
             ItemHistoricoRepository itemHistoricoRepository,
             CargoMinisterialRepository cargoMinisterialRepository
-    ){
+    ) {
         this.reuniaoMinisterialRepository = reuniaoMinisterialRepository;
         this.solicitacaoRepository = solicitacaoRepository;
         this.pessoaRepository = pessoaRepository;
@@ -64,32 +63,30 @@ public class ConsolidacaoReuniaoMinisterialService {
         this.cargoMinisterialRepository = cargoMinisterialRepository;
     }
 
-    /**
-     * Consolida uma reunião. Tudo roda em uma única transação:
-     * qualquer RuntimeException desfaz todas as alterações e a reunião
-     * permanece CONCLUIDA.
-     */
     @Transactional
     public void consolidar(Long reuniaoId) {
         ReuniaoMinisterial reuniao = reuniaoMinisterialRepository.findById(reuniaoId)
-                .orElseThrow(() -> new RuntimeException("Reunião não encontrada."));
+                .orElseThrow(() -> new ReuniaoNaoEncontradaException(reuniaoId));
 
         if (reuniao.getSituacao() != SituacaoReuniaoMinisterial.CONCLUIDA) {
-            throw new RuntimeException("Só é possível consolidar reunião CONCLUIDA.");
+            throw new ReuniaoNaoConcluidaException(reuniaoId);
         }
 
-        List<Solicitacao> solicitacoes = solicitacaoRepository.searchRequestsForReuniaoAndSituacao(reuniaoId, SituacaoSolicitacao.APROVADA);
+        List<Solicitacao> solicitacoes = solicitacaoRepository
+                .searchRequestsForReuniaoAndSituacao(reuniaoId, SituacaoSolicitacao.APROVADA);
 
         for (Solicitacao solicitacao : solicitacoes) {
             processarSolicitacao(solicitacao, reuniao);
         }
 
         reuniao.setSituacao(SituacaoReuniaoMinisterial.CONSOLIDADA);
+        reuniaoMinisterialRepository.save(reuniao);
     }
 
     private void processarSolicitacao(Solicitacao solicitacao, ReuniaoMinisterial reuniao) {
         Pessoa pessoa = pessoaRepository.findById(solicitacao.getPessoa().getPessoaId())
-                .orElseThrow(() -> new RuntimeException(
+                .orElseThrow(() -> new PessoaNaoEncontradaException(
+                        solicitacao.getPessoa().getPessoaId(),
                         "Pessoa da solicitação " + solicitacao.getSolicitacaoId() + " não encontrada."));
 
         String descricao = switch (solicitacao.getTipoSolicitacao()) {
@@ -106,9 +103,6 @@ public class ConsolidacaoReuniaoMinisterialService {
         registrarHistorico(solicitacao, pessoa, descricao);
     }
 
-    /* ==================== Procedimentos por tipo ==================== */
-
-    /** Seção 4.2. */
     private String procedimentoDesligamento(SolicitacaoDesligamento solicitacao,
                                             Pessoa pessoa,
                                             ReuniaoMinisterial reuniao) {
@@ -118,17 +112,15 @@ public class ConsolidacaoReuniaoMinisterialService {
         String motivo = solicitacao.getMotivoDesligamento().getDescricao();
 
         return String.format("Desligamento aprovado por %s, na %s - %s",
-                motivo,
-                reuniao.getTipoReuniao(),
-                reuniao.getDataReuniao());
+                motivo, reuniao.getTipoReuniao(), reuniao.getDataReuniao());
     }
 
-    /** Seção 4.3. */
     private String procedimentoTransferencia(SolicitacaoTransferencia solicitacao,
                                              Pessoa pessoa) {
-        if (solicitacao.getCongregacaoOrigem().getCongregacaoId().equals(solicitacao.getCongregacaoDestino().getCongregacaoId())) {
-            throw new RuntimeException(
-                    "Transferência com congregação de origem igual à de destino.");
+        if (solicitacao.getCongregacaoOrigem().getCongregacaoId()
+                .equals(solicitacao.getCongregacaoDestino().getCongregacaoId())) {
+            throw new TransferenciaInvalidaException(
+                    solicitacao.getCongregacaoOrigem().getCongregacaoId());
         }
 
         pessoa.setCongregacao(solicitacao.getCongregacaoDestino());
@@ -137,7 +129,6 @@ public class ConsolidacaoReuniaoMinisterialService {
         return descricaoPendente(TipoSolicitacao.TRANSFERENCIA);
     }
 
-    /** Seção 4.4. */
     private String procedimentoMudanca(SolicitacaoMudanca solicitacao, Pessoa pessoa) {
         validarCargo(solicitacao.getCargoRecebido().getCargoMinisterialId());
 
@@ -148,11 +139,8 @@ public class ConsolidacaoReuniaoMinisterialService {
         return descricaoPendente(TipoSolicitacao.MUDANCA);
     }
 
-    /** Seção 4.5. */
     private String procedimentoUniao(Solicitacao solicitacao, Pessoa pessoa) {
-
-        CargoMinisterial cargo = cargoMinisterialRepository.getReferenceById(pessoa.getCargoMinisterial().getCargoMinisterialId());
-
+        CargoMinisterial cargo = cargoMinisterialRepository.findByDescricao("Membro");
         validarCargo(cargo.getCargoMinisterialId());
 
         pessoa.setSituacao(SituacaoPessoa.ATIVO);
@@ -162,11 +150,8 @@ public class ConsolidacaoReuniaoMinisterialService {
         return descricaoPendente(TipoSolicitacao.UNIAO);
     }
 
-    /** Seção 4.6. */
     private String procedimentoReconciliacao(Solicitacao solicitacao, Pessoa pessoa) {
-
-        CargoMinisterial cargo = cargoMinisterialRepository.getReferenceById(pessoa.getCargoMinisterial().getCargoMinisterialId());
-
+        CargoMinisterial cargo = cargoMinisterialRepository.findByDescricao("Membro");
         validarCargo(cargo.getCargoMinisterialId());
 
         pessoa.setSituacao(SituacaoPessoa.ATIVO);
@@ -176,22 +161,14 @@ public class ConsolidacaoReuniaoMinisterialService {
         return descricaoPendente(TipoSolicitacao.RECONCILIACAO);
     }
 
-    /* ==================== Histórico ==================== */
-
-    /** Seção 5: um Historico por pessoa, criado se não existir. */
     private void registrarHistorico(Solicitacao solicitacao, Pessoa pessoa, String descricao) {
-        if (itemHistoricoRepository.existsById(solicitacao.getSolicitacaoId())) {
-            throw new RuntimeException(
-                    "Solicitação " + solicitacao.getSolicitacaoId() + " já possui item de histórico.");
+        Historico historico = historicoRepository.findByPessoaPessoaId(pessoa.getPessoaId());
+
+        if (historico == null) {
+            historico = new Historico();
+            historico.setPessoa(pessoa);
+            historico = historicoRepository.save(historico);
         }
-
-        Historico historico = historicoRepository.findByPessoaPessoaId(pessoa.getPessoaId())
-                .orElseGet(() -> {
-                    Historico novo = new Historico();
-                    novo.setPessoa(pessoa);
-                    return historicoRepository.save(novo);
-                });
-
 
         ItemHistorico item = new ItemHistorico();
         item.setSolicitacao(solicitacao);
@@ -203,21 +180,13 @@ public class ConsolidacaoReuniaoMinisterialService {
         itemHistoricoRepository.save(item);
     }
 
-    /* ==================== Auxiliares ==================== */
-
     private void validarCargo(Integer cargoId) {
         if (cargoId == null || !cargoMinisterialRepository.existsById(cargoId)) {
-            throw new RuntimeException("Cargo ministerial " + cargoId + " não existe.");
+            throw new CargoMinisterialNaoEncontradoException(cargoId);
         }
     }
 
-    /**
-     * Texto de ItemHistorico.descricao ainda não definido (seção 9, item 1).
-     * Bloqueia a consolidação até que o texto seja definido, para não gravar
-     * histórico com conteúdo provisório.
-     */
     private String descricaoPendente(TipoSolicitacao tipo) {
-        throw new RuntimeException(
-                "Texto de histórico para " + tipo + " ainda não foi definido.");
+        throw new HistoricoPendenteException(tipo);
     }
 }

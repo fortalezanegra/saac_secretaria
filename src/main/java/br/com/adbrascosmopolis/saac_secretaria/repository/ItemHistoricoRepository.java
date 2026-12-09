@@ -6,7 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface ItemHistoricoRepository extends JpaRepository<ItemHistorico, Long> {
 
 
-
+    Boolean existsBySolicitacaoSolicitacaoId(Long id);
 
 
 
